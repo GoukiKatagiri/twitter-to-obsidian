@@ -1,0 +1,12 @@
+#popclip
+name: Twitter→Obsidian
+icon: symbol:bird.fill
+interpreter: zsh
+requirements: [url]
+regex: https?://(www\.)?(x\.com|twitter\.com)/\w+/status/\d+
+after: show-status
+shell script: |
+  LOG_DIR="$HOME/Library/Logs/twitter-to-obsidian"
+  mkdir -p "$LOG_DIR" 2>/dev/null
+  "$HOME/.claude/scripts/twitter-to-obsidian.sh" "$POPCLIP_TEXT" >> "$LOG_DIR/twitter-to-obsidian.log" 2>&1 & disown
+  exit 0
