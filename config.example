@@ -1,0 +1,20 @@
+# Twitter to Obsidian 設定ファイル
+# ~/.config/twitter-to-obsidian/config に配置
+
+# Obsidian Vault のルートパス
+VAULT_PATH="/path/to/your/vault"
+
+# ノートの保存先（Vault ルートからの相対パス）
+SOURCE_FOLDER="Capture/fromTwitter"
+
+# テンプレートファイル（空ならリポジトリ内のデフォルトを使用）
+TEMPLATE_FILE=""
+
+# 非対話シェル用の追加 PATH（Homebrew 等）
+EXTRA_PATH="/opt/homebrew/bin"
+
+# --- Optional: 共通 Obsidian 設定ファイルがある場合 ---
+# 以下を有効にすると VAULT_PATH を共通設定から取得できます
+# if [[ -z "${VAULT_PATH:-}" && -f "$HOME/.config/obsidian-vault/config" ]]; then
+#   source "$HOME/.config/obsidian-vault/config"
+# fi
