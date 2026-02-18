@@ -48,11 +48,14 @@ argument-hint: <Twitter URL>
       - 加えて `tweet.article`（存在する場合: title, preview_text, cover_media, url）も抽出
 
    b. コンテンツ解決: まず本文候補を `tweet.full_text` > `tweet.text` の順で決定。
-      以下のいずれかに該当する場合、FxTwitter の本文では不十分と判定し
-      Playwright でツイートページから本文を取得する:
-      - `tweet.article` が存在する
-      - 本文候補が正規化後に `https://t.co/...` のみ（正規化=前後空白と末尾の句読点を除去）
-      - 本文候補が `…` で終わり、かつ `tweet.full_text` が無い
+      また `tweet.article` がある場合は `article.content.blocks` の有無を確認する。
+
+      **注意**: FxTwitter は X記事でも `article.content.blocks` に全文（見出し・段落・リスト等の構造付き）を返すことが多い。blocks が存在し十分な内容があれば、それを本文として使用し Playwright はスキップする。
+
+      以下の条件をすべて満たす場合のみ Playwright フォールバックを実行する:
+      - `tweet.article` が存在するが `article.content.blocks` が空または欠落している
+      - または本文候補が正規化後に `https://t.co/...` のみ（正規化=前後空白と末尾の句読点を除去）
+      - または本文候補が `…` で終わり、かつ `tweet.full_text` が無い
 
       Playwright 取得手順:
       1. ToolSearch で Playwright ツールをロード
