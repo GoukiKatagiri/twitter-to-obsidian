@@ -1,6 +1,6 @@
 ---
 description: ツイートを要約してObsidianノートに追加
-allowed-tools: Bash, Read, Write, Glob, Grep, WebFetch, AskUserQuestion
+allowed-tools: Bash, Read, Write, Glob, Grep, WebFetch, ToolSearch, AskUserQuestion
 argument-hint: <Twitter URL>
 ---
 
@@ -37,19 +37,45 @@ argument-hint: <Twitter URL>
 
 ## 手順
 
-1. **設定ファイル読み込み**: `~/.config/twitter-to-obsidian/config` から `VAULT_PATH` と `SOURCE_FOLDER` を読み込む
+1. **設定ファイル読み込み**: `~/.config/twitter-to-obsidian/config` から `VAULT_PATH`、`SOURCE_FOLDER`、`TEMPLATE_FILE`、`EXTRA_PATH` を読み込む（未設定は空で扱う）
 
-2. **ツイート取得**: FxTwitter API を使用してツイートデータを取得
-   - URL を正規化: `x.com` / `twitter.com` → `api.fxtwitter.com` に変換
-   - `https://api.fxtwitter.com/{screen_name}/status/{id}` に WebFetch でアクセス
-   - JSON から `tweet.text`, `tweet.author`, `tweet.media`, `tweet.created_at` 等を抽出
+2. **ツイート取得＋コンテンツ解決**
+
+   a. FxTwitter API でツイートデータを取得（従来通り）
+      - URL を正規化: `x.com` / `twitter.com` → `api.fxtwitter.com` に変換
+      - `https://api.fxtwitter.com/{screen_name}/status/{id}` に WebFetch でアクセス
+      - JSON から `tweet.text`（あれば `tweet.full_text` も）, `tweet.author`, `tweet.media`, `tweet.created_at` 等を抽出
+      - 加えて `tweet.article`（存在する場合: title, preview_text, cover_media, url）も抽出
+
+   b. コンテンツ解決: まず本文候補を `tweet.full_text` > `tweet.text` の順で決定。
+      以下のいずれかに該当する場合、FxTwitter の本文では不十分と判定し
+      Playwright でツイートページから本文を取得する:
+      - `tweet.article` が存在する
+      - 本文候補が正規化後に `https://t.co/...` のみ（正規化=前後空白と末尾の句読点を除去）
+      - 本文候補が `…` で終わり、かつ `tweet.full_text` が無い
+
+      Playwright 取得手順:
+      1. ToolSearch で Playwright ツールをロード
+      2. browser_navigate → `tweet.article.url` があればそれ、なければツイートURL（x.com/{user}/status/{id}）
+      3. browser_wait_for → main/article/role=article の表示を待機。ログイン壁のみ表示なら失敗扱い
+      4. browser_snapshot で本文を抽出（ナビゲーション/返信/関連推薦は除外、見出し・段落・リスト構造は保持）
+      5. 抽出結果が短すぎる（例: 200字未満かつ段落0）場合は失敗扱い
+      6. browser_close でブラウザを閉じる（成功/失敗に関わらず必ず実行）
+
+      Playwright 失敗時のフォールバック:
+      - tweet.article があれば title + preview_text を本文として使用
+      - それもなければ本文候補をそのまま使用し、ユーザーに不十分な内容である旨を報告
+
+   c. メタデータは常に FxTwitter から取得（author, engagement, timestamp 等）
+      本文は上記で解決された内容を使用
+      タイプは `tweet.article` がある、または Playwright で長文本文を得た場合は「X記事（長文）」
 
 3. **スレッド解決**: ツイートが `replying_to` を持つ場合
    - 同一著者の返信チェーンを辿ってスレッド全体を取得（最大25件）
    - 他者のツイートは「コンテキスト」として別途記録
    - 引用ツイート（`tweet.quote`）はそのまま利用
 
-4. **要約生成**: `~/.claude/skills/obsidian-note-management/references/twitter-summary-template.md` があればそれに従う。なければリポジトリの `templates/twitter-summary-template.md` を参照。
+4. **要約生成**: `TEMPLATE_FILE` が設定され存在すればそれに従う。なければリポジトリの `templates/twitter-summary-template.md` を参照。
 
 5. **ノート作成**: Source型テンプレートに従い、以下のパスにノートを作成:
    - 保存先: `{VAULT_PATH}/{SOURCE_FOLDER}/{タイトル}.md`
@@ -70,7 +96,7 @@ argument-hint: <Twitter URL>
 ### メタデータ
 - **投稿者**: {表示名} (@{screen_name})
 - **投稿日**: {YYYY-MM-DD HH:MM}
-- **タイプ**: {単一ツイート / スレッド(N件) / 引用付きツイート}
+- **タイプ**: {単一ツイート / スレッド(N件) / 引用付きツイート / X記事（長文）}
 - **言語**: {ja/en/...}
 - **エンゲージメント**: ♡{likes} ⟲{retweets} 💬{replies} 👁{views}
 - **要約日**: {YYYY-MM-DD}
@@ -101,6 +127,11 @@ argument-hint: <Twitter URL>
 {画像あれば ![](url)}
 ```
 
+### X記事の場合の補足
+- メタデータに「**記事タイトル**: {title}」行を追加（可能なら **記事URL** も記録）
+- 原文セクションは記事の見出し・段落・リスト構造を保持して格納
+- カバー画像は tweet.article.cover_media がある場合のみ、URL をノート末尾に `![](url)` で埋め込み
+
 ## テンプレートのカスタマイズ
 
 テンプレートは5つのセクションで構成されています:
@@ -114,6 +145,7 @@ argument-hint: <Twitter URL>
 カスタマイズ手順:
 1. `templates/twitter-summary-template.md` をコピーして編集
 2. `~/.config/twitter-to-obsidian/config` の `TEMPLATE_FILE` にカスタムテンプレートのパスを設定
+3. `TEMPLATE_FILE` が未設定/見つからない場合はデフォルトテンプレートにフォールバック
 
 ## ルール
 - ツイートの言語に関わらず、要約は日本語で記述
@@ -122,6 +154,8 @@ argument-hint: <Twitter URL>
 - [[wikilink]] は新設しない。重要な概念・用語は **太字** で表現する
 - 原文は quote callout 折りたたみ内に格納
 - 画像がある場合はノート末尾に `![](url)` で埋め込み
+- FxTwitter の本文が不十分な場合、ToolSearch で Playwright ツールをロードしてからブラウザ取得を行う
+- ブラウザは使用後に必ず browser_close で閉じる
 - エラー時はユーザーと相談
 
 対象URL: $ARGUMENTS
